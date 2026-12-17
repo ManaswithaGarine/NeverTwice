@@ -1,0 +1,943 @@
+[
+  {
+    "incident_id": "syn-redis-eviction-001",
+    "timestamp": "2025-01-14T09:20:00Z",
+    "service": "payments-cache",
+    "environment": "production",
+    "error_symptoms": [
+      "OOM command not allowed when used memory > 'maxmemory'",
+      "Redis evictions stopped and writes fail"
+    ],
+    "logs": [
+      "ERR OOM command not allowed when used memory > 'maxmemory'",
+      "used_memory_human: 3.72G maxmemory_human: 4.00G"
+    ],
+    "infrastructure_config": {
+      "cache_mode": "standalone",
+      "cluster_mode": "standalone",
+      "deployment_type": "self-managed"
+    },
+    "software_versions": {
+      "redis": "7.0.15"
+    },
+    "root_cause": "Redis maxmemory-policy was noeviction while session keys accumulated without TTL, filling memory.",
+    "attempted_remediation": [
+      {
+        "action": "Restart Redis pods",
+        "outcome": "failed",
+        "notes": "Restarted the Redis process; OOM returned within minutes as session keys accumulated.",
+        "side_effects": [
+          "active client connections dropped"
+        ],
+        "prerequisites": []
+      },
+      {
+        "action": "Set maxmemory-policy allkeys-lru",
+        "outcome": "successful",
+        "notes": "Writes recovered after switching eviction policy; cache hit rate briefly dropped.",
+        "side_effects": [],
+        "prerequisites": [
+          "verify workload has no critical non-TTL keys"
+        ]
+      }
+    ],
+    "remediation_outcome": "resolved",
+    "side_effects": [
+      "active client connections dropped during restart"
+    ],
+    "verified_resolution": "Changed maxmemory-policy from noeviction to allkeys-lru after separating critical keys into a dedicated database.",
+    "lessons_learned": "Do not blindly restart Redis for OOM; fix eviction policy and key TTLs. allkeys-lru is safe only when no critical non-TTL keys share the instance.",
+    "prerequisites": [
+      "verify workload has no critical non-TTL keys"
+    ],
+    "synthetic": true,
+    "verified": true,
+    "source": "synthetic_seed"
+  },
+  {
+    "incident_id": "syn-redis-eviction-002",
+    "timestamp": "2025-03-02T14:05:00Z",
+    "service": "payments-cache",
+    "environment": "production",
+    "error_symptoms": [
+      "OOM command not allowed when used memory > 'maxmemory'",
+      "Active customer sessions evicted causing login loops"
+    ],
+    "logs": [
+      "OOM command not allowed when used memory > 'maxmemory'",
+      "evicted_keys jumped from 0 to 18420 in 2 minutes",
+      "session key prefix sess: missing TTL"
+    ],
+    "infrastructure_config": {
+      "cache_mode": "redis-cluster",
+      "cluster_mode": "clustered",
+      "deployment_type": "self-managed"
+    },
+    "software_versions": {
+      "redis": "7.2.1"
+    },
+    "root_cause": "Session keys with no TTL shared a Redis cluster with cache keys; allkeys-lru evicted active sessions.",
+    "attempted_remediation": [
+      {
+        "action": "Restart Redis pods",
+        "outcome": "failed",
+        "notes": "Pods restarted but memory grew back and evictions returned.",
+        "side_effects": [
+          "tenant sessions disconnected"
+        ],
+        "prerequisites": []
+      },
+      {
+        "action": "Set maxmemory-policy allkeys-lru",
+        "outcome": "failed",
+        "notes": "Eviction storm stopped but active login sessions were evicted, causing authentication loops.",
+        "side_effects": [
+          "active customer sessions evicted",
+          "login loops"
+        ],
+        "prerequisites": [
+          "session keys have explicit TTLs"
+        ]
+      }
+    ],
+    "remediation_outcome": "resolved",
+    "side_effects": [
+      "active customer sessions evicted",
+      "login loops"
+    ],
+    "verified_resolution": "Enabled volatile-lru and enforced 30-minute TTL on session keys; migrated persistent keys to database 0.",
+    "lessons_learned": "allkeys-lru is unsafe when active session keys share the Redis cluster; the earlier success was on a standalone cache without critical non-TTL keys.",
+    "prerequisites": [
+      "session keys have explicit TTLs"
+    ],
+    "synthetic": true,
+    "verified": true,
+    "source": "synthetic_seed"
+  },
+  {
+    "incident_id": "syn-redis-eviction-003",
+    "timestamp": "2025-02-11T11:30:00Z",
+    "service": "payments-cache",
+    "environment": "staging",
+    "error_symptoms": [
+      "OOM command not allowed when used memory > 'maxmemory'",
+      "Staging cache writes failing"
+    ],
+    "logs": [
+      "OOM command not allowed when used memory > 'maxmemory'",
+      "staging cache contains only disposable test keys"
+    ],
+    "infrastructure_config": {
+      "cache_mode": "redis-cluster",
+      "cluster_mode": "clustered",
+      "deployment_type": "self-managed"
+    },
+    "software_versions": {
+      "redis": "7.2.1"
+    },
+    "root_cause": "Unbounded cache keys with noeviction policy; staging had no persistent session traffic.",
+    "attempted_remediation": [
+      {
+        "action": "Set maxmemory-policy allkeys-lru",
+        "outcome": "successful",
+        "notes": "Staging had only disposable cache keys and no active user sessions, so eviction was harmless.",
+        "side_effects": [],
+        "prerequisites": [
+          "session store separated from cache"
+        ]
+      }
+    ],
+    "remediation_outcome": "resolved",
+    "side_effects": [],
+    "verified_resolution": "Switched staging cache to allkeys-lru and added TTL defaults.",
+    "lessons_learned": "allkeys-lru can be acceptable on disposable staging cache but must not be copied to production caches that hold sessions.",
+    "prerequisites": [
+      "session store separated from cache"
+    ],
+    "synthetic": true,
+    "verified": true,
+    "source": "synthetic_seed"
+  },
+  {
+    "incident_id": "syn-k8s-oom-001",
+    "timestamp": "2025-02-03T08:10:00Z",
+    "service": "checkout-api",
+    "environment": "production",
+    "error_symptoms": [
+      "Pod checkout-api restarts with OOMKilled",
+      "Checkout latency spikes before pod restart"
+    ],
+    "logs": [
+      "Last State: Terminated Reason: OOMKilled Exit Code: 137",
+      "Memory limit 1Gi exceeded during batch price calculation"
+    ],
+    "infrastructure_config": {
+      "orchestration": "kubernetes",
+      "namespace_quota": "memory 32Gi",
+      "deployment_type": "managed"
+    },
+    "software_versions": {
+      "kubernetes": "1.27.9",
+      "checkout-api": "4.8.1"
+    },
+    "root_cause": "Batch price calculation retained large payloads in memory while the deployment memory limit was only 1Gi.",
+    "attempted_remediation": [
+      {
+        "action": "Increase deployment memory limit to 2Gi",
+        "outcome": "successful",
+        "notes": "OOMKilled stopped after limit raise and batch jobs completed.",
+        "side_effects": [
+          "worker node memory pressure increased"
+        ],
+        "prerequisites": [
+          "namespace ResourceQuota permits 2Gi"
+        ]
+      }
+    ],
+    "remediation_outcome": "resolved",
+    "side_effects": [
+      "worker node memory pressure increased"
+    ],
+    "verified_resolution": "Raised memory limit to 2Gi and added pagination to batch price calculation in checkout-api 4.8.2.",
+    "lessons_learned": "Raising the memory limit addressed the immediate OOM in 4.8.1, but node memory pressure requires monitoring and pagination.",
+    "prerequisites": [
+      "namespace ResourceQuota permits 2Gi"
+    ],
+    "synthetic": true,
+    "verified": true,
+    "source": "synthetic_seed"
+  },
+  {
+    "incident_id": "syn-k8s-oom-002",
+    "timestamp": "2025-03-18T19:40:00Z",
+    "service": "checkout-api",
+    "environment": "production",
+    "error_symptoms": [
+      "OOMKilled repeating after checkout-api v4.9.0 rollout",
+      "Node memory pressure and pod eviction"
+    ],
+    "logs": [
+      "OOMKilled Exit Code 137",
+      "heap profile shows cache retained across requests after v4.9.0",
+      "kubelet evicting pod checkout-api"
+    ],
+    "infrastructure_config": {
+      "orchestration": "kubernetes",
+      "namespace_quota": "memory 32Gi",
+      "deployment_type": "managed"
+    },
+    "software_versions": {
+      "kubernetes": "1.27.9",
+      "checkout-api": "4.9.0"
+    },
+    "root_cause": "checkout-api v4.9.0 introduced an unbounded in-process cache memory leak; raising limits only delayed node eviction.",
+    "attempted_remediation": [
+      {
+        "action": "Increase deployment memory limit to 2Gi",
+        "outcome": "failed",
+        "notes": "Memory leak kept allocating until the node hit memory pressure and pods were evicted.",
+        "side_effects": [
+          "worker node memory pressure",
+          "pod evictions"
+        ],
+        "prerequisites": [
+          "namespace ResourceQuota permits 2Gi"
+        ]
+      },
+      {
+        "action": "Rollback deployment to v4.8.1",
+        "outcome": "successful",
+        "notes": "Rolled back to the previous ReplicaSet; OOMKilled stopped and memory stabilized.",
+        "side_effects": [],
+        "prerequisites": [
+          "confirm previous ReplicaSet exists"
+        ]
+      }
+    ],
+    "remediation_outcome": "resolved",
+    "side_effects": [
+      "worker node memory pressure",
+      "pod evictions"
+    ],
+    "verified_resolution": "Rolled back checkout-api to v4.8.1, then fixed cache bounds in v4.9.1.",
+    "lessons_learned": "When OOM follows a new release with a leak, rollback before raising limits; raising limits caused node-level pressure.",
+    "prerequisites": [
+      "confirm previous ReplicaSet exists"
+    ],
+    "synthetic": true,
+    "verified": true,
+    "source": "synthetic_seed"
+  },
+  {
+    "incident_id": "syn-kafka-lag-001",
+    "timestamp": "2025-01-22T16:25:00Z",
+    "service": "order-events",
+    "environment": "production",
+    "error_symptoms": [
+      "Consumer lag on order-events exceeds 500000 messages",
+      "Rebalance storm after consumer scale up"
+    ],
+    "logs": [
+      "group order-processor partitions=6 members=12 rebalance in progress",
+      "consumer lag increasing during rebalance"
+    ],
+    "infrastructure_config": {
+      "messaging": "kafka",
+      "partition_count": "6",
+      "deployment_type": "self-managed"
+    },
+    "software_versions": {
+      "kafka": "3.6.1"
+    },
+    "root_cause": "Topic had only 6 partitions; scaling beyond 6 consumers caused idle consumers and rebalance storms while lag grew.",
+    "attempted_remediation": [
+      {
+        "action": "Scale consumer group to 12 replicas",
+        "outcome": "failed",
+        "notes": "Extra consumers beyond partition count triggered rebalance storms and lag worsened.",
+        "side_effects": [
+          "rebalance storm",
+          "increased consumer lag"
+        ],
+        "prerequisites": [
+          "topic partition count at least equals consumer count"
+        ]
+      },
+      {
+        "action": "Increase topic partitions to 24",
+        "outcome": "successful",
+        "notes": "Partitions increased during low traffic; keyed ordering was preserved and consumers drained lag.",
+        "side_effects": [],
+        "prerequisites": [
+          "confirm message key ordering requirements"
+        ]
+      }
+    ],
+    "remediation_outcome": "resolved",
+    "side_effects": [
+      "rebalance storm",
+      "increased consumer lag"
+    ],
+    "verified_resolution": "Expanded topic from 6 to 24 partitions after draining backlog and scaled consumer group to 12.",
+    "lessons_learned": "Kafka consumer parallelism is capped by partition count; never scale consumers far beyond partitions.",
+    "prerequisites": [
+      "confirm message key ordering requirements"
+    ],
+    "synthetic": true,
+    "verified": true,
+    "source": "synthetic_seed"
+  },
+  {
+    "incident_id": "syn-kafka-lag-002",
+    "timestamp": "2025-02-27T10:15:00Z",
+    "service": "order-events",
+    "environment": "staging",
+    "error_symptoms": [
+      "Consumer lag on order-events exceeds 100000 messages",
+      "Staging consumers idle during load test"
+    ],
+    "logs": [
+      "group order-processor partitions=24 members=4 lag increasing",
+      "staging topic order-events has 24 partitions"
+    ],
+    "infrastructure_config": {
+      "messaging": "kafka",
+      "partition_count": "24",
+      "deployment_type": "self-managed"
+    },
+    "software_versions": {
+      "kafka": "3.6.1"
+    },
+    "root_cause": "Consumer group was under-provisioned for staging traffic; the topic already had 24 partitions.",
+    "attempted_remediation": [
+      {
+        "action": "Scale consumer group to 12 replicas",
+        "outcome": "successful",
+        "notes": "With 24 partitions, 12 consumers distributed load without a rebalance storm and lag drained in 8 minutes.",
+        "side_effects": [],
+        "prerequisites": [
+          "topic partition count at least equals consumer count"
+        ]
+      }
+    ],
+    "remediation_outcome": "resolved",
+    "side_effects": [],
+    "verified_resolution": "Scaled the consumer group to 12 consumers; no partition change was needed in staging.",
+    "lessons_learned": "Scaling consumers works when topic partition count supports it; check partition count before scaling.",
+    "prerequisites": [
+      "topic partition count at least equals consumer count"
+    ],
+    "synthetic": true,
+    "verified": true,
+    "source": "synthetic_seed"
+  },
+  {
+    "incident_id": "syn-postgres-conn-001",
+    "timestamp": "2025-01-30T12:45:00Z",
+    "service": "billing-api",
+    "environment": "production",
+    "error_symptoms": [
+      "FATAL: too many connections for role billing_app",
+      "Connection pool exhaustion causing 503 responses"
+    ],
+    "logs": [
+      "remaining connection slots reserved for superuser",
+      "active connections 490 idle in transaction 470"
+    ],
+    "infrastructure_config": {
+      "database_engine": "postgresql",
+      "deployment_type": "aws-rds",
+      "connection_pooler": "pgbouncer"
+    },
+    "software_versions": {
+      "postgresql": "15.4",
+      "billing-api": "3.2.0"
+    },
+    "root_cause": "Application leaked database connections on a missing rollback path; pgbouncer allowed 470 idle-in-transaction sessions.",
+    "attempted_remediation": [
+      {
+        "action": "Restart application pods",
+        "outcome": "failed",
+        "notes": "Restart cleared connections briefly, but leaked connections accumulated again within 15 minutes.",
+        "side_effects": [
+          "in-flight billing requests failed"
+        ],
+        "prerequisites": []
+      },
+      {
+        "action": "Set pgbouncer pool_mode=transaction and add statement_timeout",
+        "outcome": "successful",
+        "notes": "Fixed the leak in billing-api 3.2.1 and switched pgbouncer to transaction pooling; connections stabilized.",
+        "side_effects": [],
+        "prerequisites": [
+          "verify transactions do not rely on session state"
+        ]
+      }
+    ],
+    "remediation_outcome": "resolved",
+    "side_effects": [
+      "in-flight billing requests failed during pod restart"
+    ],
+    "verified_resolution": "Deployed billing-api 3.2.1 connection cleanup and pgbouncer transaction pool mode.",
+    "lessons_learned": "Restarting pods is only a temporary mitigation for connection leaks; fix the leak and pooling.",
+    "prerequisites": [
+      "verify transactions do not rely on session state"
+    ],
+    "synthetic": true,
+    "verified": true,
+    "source": "synthetic_seed"
+  },
+  {
+    "incident_id": "syn-postgres-conn-002",
+    "timestamp": "2025-02-19T09:05:00Z",
+    "service": "billing-api",
+    "environment": "staging",
+    "error_symptoms": [
+      "FATAL: too many connections for role billing_app",
+      "Staging billing requests returning 503"
+    ],
+    "logs": [
+      "remaining connection slots reserved for superuser",
+      "staging pgbouncer has 120 idle connections from prior deployment"
+    ],
+    "infrastructure_config": {
+      "database_engine": "postgresql",
+      "deployment_type": "aws-rds",
+      "connection_pooler": "pgbouncer"
+    },
+    "software_versions": {
+      "postgresql": "15.4",
+      "billing-api": "3.2.0"
+    },
+    "root_cause": "Old connections from a previous test deployment remained open in staging pgbouncer; there was no code leak.",
+    "attempted_remediation": [
+      {
+        "action": "Restart application pods",
+        "outcome": "successful",
+        "notes": "Staging connections were stale from a previous test; restart cleared them and connections stayed stable.",
+        "side_effects": [],
+        "prerequisites": []
+      }
+    ],
+    "remediation_outcome": "resolved",
+    "side_effects": [],
+    "prerequisites": [],
+    "verified_resolution": "Restarted pods and reduced pgbouncer pool to 40 in staging.",
+    "lessons_learned": "In staging with no active leak, a restart can clear stale connections; confirm whether a leak reproduces before assuming a code bug.",
+    "synthetic": true,
+    "verified": true,
+    "source": "synthetic_seed"
+  },
+  {
+    "incident_id": "syn-tls-expiry-001",
+    "timestamp": "2025-01-09T07:50:00Z",
+    "service": "api-gateway",
+    "environment": "production",
+    "error_symptoms": [
+      "TLS handshake failure: certificate has expired",
+      "Clients receive NET::ERR_CERT_DATE_INVALID"
+    ],
+    "logs": [
+      "x509: certificate has expired or is not yet valid",
+      "certbot renew failed: too many failed authorizations recently"
+    ],
+    "infrastructure_config": {
+      "deployment_type": "vm",
+      "ingress": "nginx",
+      "dns_provider": "route53"
+    },
+    "software_versions": {
+      "nginx": "1.24.0"
+    },
+    "root_cause": "Certificate expired because HTTP-01 renewal failed after an ingress redirect change; repeated certbot retries triggered a rate limit.",
+    "attempted_remediation": [
+      {
+        "action": "Renew certificate with certbot",
+        "outcome": "failed",
+        "notes": "HTTP-01 validation failed and repeated attempts hit the Let's Encrypt rate limit.",
+        "side_effects": [
+          "no certificate change"
+        ],
+        "prerequisites": [
+          "DNS-01 challenge configured and DNS provider token available"
+        ]
+      },
+      {
+        "action": "Renew via DNS-01 with staging then production",
+        "outcome": "successful",
+        "notes": "Validated with the staging endpoint then issued the production certificate using DNS-01.",
+        "side_effects": [],
+        "prerequisites": [
+          "DNS-01 challenge configured and DNS provider token available",
+          "port 443 reachable from validation nodes"
+        ]
+      }
+    ],
+    "remediation_outcome": "resolved",
+    "side_effects": [
+      "no certificate change during failed certbot attempts"
+    ],
+    "verified_resolution": "Issued the renewed certificate via DNS-01 and automated DNS-01 renewal.",
+    "lessons_learned": "Use DNS-01 when ingress redirects break HTTP-01; avoid retry loops that trigger rate limits.",
+    "prerequisites": [
+      "DNS-01 challenge configured and DNS provider token available",
+      "port 443 reachable from validation nodes"
+    ],
+    "synthetic": true,
+    "verified": true,
+    "source": "synthetic_seed"
+  },
+  {
+    "incident_id": "syn-tls-expiry-002",
+    "timestamp": "2025-02-24T15:10:00Z",
+    "service": "api-gateway",
+    "environment": "production",
+    "error_symptoms": [
+      "TLS certificate for api.example.com expires in 2 days",
+      "Automated HTTP-01 renewal failing"
+    ],
+    "logs": [
+      "certbot renew failed: HTTP-01 challenge returned 301 redirect",
+      "certificate validity remaining: 48 hours"
+    ],
+    "infrastructure_config": {
+      "deployment_type": "vm",
+      "ingress": "nginx",
+      "dns_provider": "route53"
+    },
+    "software_versions": {
+      "nginx": "1.24.0"
+    },
+    "root_cause": "HTTP-01 validation was still misconfigured after an ingress redirect change, leaving the certificate close to expiry.",
+    "attempted_remediation": [
+      {
+        "action": "Renew via DNS-01 with staging then production",
+        "outcome": "successful",
+        "notes": "DNS-01 validation succeeded and the certificate was renewed with 90-day validity.",
+        "side_effects": [],
+        "prerequisites": [
+          "DNS-01 challenge configured and DNS provider token available",
+          "port 443 reachable from validation nodes"
+        ]
+      }
+    ],
+    "remediation_outcome": "resolved",
+    "side_effects": [],
+    "verified_resolution": "Renewed the certificate via DNS-01 and scheduled renewal 30 days before expiry.",
+    "lessons_learned": "Renew via DNS-01 before expiry instead of retrying failing HTTP-01 validation.",
+    "prerequisites": [
+      "DNS-01 challenge configured and DNS provider token available",
+      "port 443 reachable from validation nodes"
+    ],
+    "synthetic": true,
+    "verified": true,
+    "source": "synthetic_seed"
+  },
+  {
+    "incident_id": "syn-disk-full-001",
+    "timestamp": "2025-01-17T21:35:00Z",
+    "service": "logging-pipeline",
+    "environment": "production",
+    "error_symptoms": [
+      "No space left on device on /var/log",
+      "Log shipper stopped and audit events dropped"
+    ],
+    "logs": [
+      "write error: no space left on device",
+      "/dev/sdb1 100% used"
+    ],
+    "infrastructure_config": {
+      "deployment_type": "vm",
+      "storage_type": "local-ssd"
+    },
+    "software_versions": {
+      "logstash": "8.11.0"
+    },
+    "root_cause": "Debug logging enabled in production without rotation filled the local disk.",
+    "attempted_remediation": [
+      {
+        "action": "Delete old log files recursively",
+        "outcome": "failed",
+        "notes": "Freed disk space but deleted required audit logs and did not fix retention.",
+        "side_effects": [
+          "deleted audit logs required for compliance",
+          "data loss"
+        ],
+        "prerequisites": []
+      },
+      {
+        "action": "Configure logrotate compression and ship archives to object storage",
+        "outcome": "successful",
+        "notes": "Enabled logrotate with compression and shipped archives; disk stayed below 70 percent.",
+        "side_effects": [],
+        "prerequisites": [
+          "object storage bucket retention policy configured"
+        ]
+      }
+    ],
+    "remediation_outcome": "resolved",
+    "side_effects": [
+      "deleted audit logs required for compliance"
+    ],
+    "verified_resolution": "Configured daily logrotate compression, reduced debug logging, and shipped archives to object storage.",
+    "lessons_learned": "Never recursively delete production logs; fix rotation and retention with archives.",
+    "prerequisites": [
+      "object storage bucket retention policy configured"
+    ],
+    "synthetic": true,
+    "verified": true,
+    "source": "synthetic_seed"
+  },
+  {
+    "incident_id": "syn-disk-full-002",
+    "timestamp": "2025-02-14T18:20:00Z",
+    "service": "logging-pipeline",
+    "environment": "staging",
+    "error_symptoms": [
+      "No space left on device on /var/log",
+      "Staging log shipper stopped"
+    ],
+    "logs": [
+      "write error: no space left on device",
+      "/dev/sdb1 100% used by staging debug logs"
+    ],
+    "infrastructure_config": {
+      "deployment_type": "vm",
+      "storage_type": "local-ssd"
+    },
+    "software_versions": {
+      "logstash": "8.11.0"
+    },
+    "root_cause": "Staging debug log volume filled the disk; no compliance audit logs are retained in staging.",
+    "attempted_remediation": [
+      {
+        "action": "Delete old log files recursively",
+        "outcome": "successful",
+        "notes": "Only disposable staging logs were removed; disk usage dropped to 20 percent.",
+        "side_effects": [],
+        "prerequisites": []
+      }
+    ],
+    "remediation_outcome": "resolved",
+    "side_effects": [],
+    "verified_resolution": "Deleted disposable staging logs and enabled logrotate.",
+    "lessons_learned": "Recursive deletion was acceptable only for disposable staging logs; never copy this to production.",
+    "prerequisites": [],
+    "synthetic": true,
+    "verified": true,
+    "source": "synthetic_seed"
+  },
+  {
+    "incident_id": "syn-deploy-rollback-001",
+    "timestamp": "2025-01-27T13:00:00Z",
+    "service": "inventory-api",
+    "environment": "production",
+    "error_symptoms": [
+      "Inventory API returns HTTP 500 after deployment 2.4.0",
+      "Health checks failing on /ready"
+    ],
+    "logs": [
+      "column inventory_item.legacy_sku does not exist",
+      "migration 014_add_index completed"
+    ],
+    "infrastructure_config": {
+      "orchestration": "kubernetes",
+      "migration_mode": "backward-compatible",
+      "deployment_type": "managed"
+    },
+    "software_versions": {
+      "kubernetes": "1.28.4",
+      "inventory-api": "2.4.0"
+    },
+    "root_cause": "inventory-api 2.4.0 expected a backward-compatible migration; a missed additive migration caused query failures.",
+    "attempted_remediation": [
+      {
+        "action": "Rollback deployment to v2.3.1",
+        "outcome": "successful",
+        "notes": "Rolled back to v2.3.1; the old schema remained compatible and 500 errors stopped.",
+        "side_effects": [],
+        "prerequisites": [
+          "database migration backward compatible"
+        ]
+      }
+    ],
+    "remediation_outcome": "resolved",
+    "side_effects": [],
+    "verified_resolution": "Rolled back to v2.3.1 and applied the additive migration before redeploying 2.4.0.",
+    "lessons_learned": "Rollback is safe when migrations are additive; verify migration compatibility first.",
+    "prerequisites": [
+      "database migration backward compatible"
+    ],
+    "synthetic": true,
+    "verified": true,
+    "source": "synthetic_seed"
+  },
+  {
+    "incident_id": "syn-deploy-rollback-002",
+    "timestamp": "2025-03-09T22:15:00Z",
+    "service": "inventory-api",
+    "environment": "production",
+    "error_symptoms": [
+      "Inventory API returns HTTP 500 after deployment 2.4.0",
+      "Rollback pods crash immediately"
+    ],
+    "logs": [
+      "column inventory_item.legacy_sku does not exist after migration",
+      "migration 014 dropped legacy_sku",
+      "panic: query column legacy_sku not found"
+    ],
+    "infrastructure_config": {
+      "orchestration": "kubernetes",
+      "migration_mode": "destructive",
+      "deployment_type": "managed"
+    },
+    "software_versions": {
+      "kubernetes": "1.28.4",
+      "inventory-api": "2.4.0"
+    },
+    "root_cause": "Migration 014 destructively dropped legacy_sku; rollback to 2.3.1 failed because the old code queried the removed column.",
+    "attempted_remediation": [
+      {
+        "action": "Rollback deployment to v2.3.1",
+        "outcome": "failed",
+        "notes": "Old code queried the dropped legacy_sku column and crashed; rollback was unusable without a database restore.",
+        "side_effects": [
+          "application crash due to missing database column"
+        ],
+        "prerequisites": [
+          "database migration backward compatible"
+        ]
+      },
+      {
+        "action": "Restore database from PITR snapshot and deploy hotfix v2.4.1",
+        "outcome": "successful",
+        "notes": "Restored the pre-migration snapshot, applied v2.4.1 that supports the new schema, and verified inventory counts.",
+        "side_effects": [
+          "brief write downtime during restore"
+        ],
+        "prerequisites": [
+          "PITR enabled on database"
+        ]
+      }
+    ],
+    "remediation_outcome": "resolved",
+    "side_effects": [
+      "application crash due to missing database column",
+      "brief write downtime during restore"
+    ],
+    "verified_resolution": "Restored from PITR and deployed hotfix v2.4.1; introduced an expand-contract migration policy.",
+    "lessons_learned": "Never run destructive migrations before verifying rollback compatibility; use expand-contract migrations and PITR.",
+    "prerequisites": [
+      "PITR enabled on database"
+    ],
+    "synthetic": true,
+    "verified": true,
+    "source": "synthetic_seed"
+  },
+  {
+    "incident_id": "syn-dns-timeout-001",
+    "timestamp": "2025-02-07T06:40:00Z",
+    "service": "auth-api",
+    "environment": "production",
+    "error_symptoms": [
+      "DNS resolution timeout lookup token-issuer.internal",
+      "Auth API returns 503 upstream unavailable"
+    ],
+    "logs": [
+      "dial tcp: lookup token-issuer.internal: i/o timeout",
+      "CoreDNS cache plugin error"
+    ],
+    "infrastructure_config": {
+      "deployment_type": "vm",
+      "dns_provider": "route53"
+    },
+    "software_versions": {
+      "coredns": "1.10.1"
+    },
+    "root_cause": "A bad CoreDNS ConfigMap revision enabled the cache plugin with an invalid upstream configuration.",
+    "attempted_remediation": [
+      {
+        "action": "Restart CoreDNS pods",
+        "outcome": "failed",
+        "notes": "Restart applied the same broken ConfigMap; DNS timeouts continued.",
+        "side_effects": [],
+        "prerequisites": []
+      },
+      {
+        "action": "Rollback CoreDNS config to previous revision",
+        "outcome": "successful",
+        "notes": "Reverted the cache plugin configuration; DNS resolution recovered within 30 seconds.",
+        "side_effects": [],
+        "prerequisites": [
+          "config revision history available"
+        ]
+      }
+    ],
+    "remediation_outcome": "resolved",
+    "side_effects": [],
+    "verified_resolution": "Rolled back the CoreDNS ConfigMap revision and added config validation.",
+    "lessons_learned": "Restarting CoreDNS does not help when the config itself is broken; roll back the ConfigMap revision.",
+    "prerequisites": [
+      "config revision history available"
+    ],
+    "synthetic": true,
+    "verified": true,
+    "source": "synthetic_seed"
+  },
+  {
+    "incident_id": "syn-webhook-retry-001",
+    "timestamp": "2025-03-12T16:30:00Z",
+    "service": "payments-webhook",
+    "environment": "production",
+    "error_symptoms": [
+      "Duplicate charge alerts for retried webhook deliveries",
+      "Queue backlog of failed webhook events"
+    ],
+    "logs": [
+      "webhook retry scheduled without idempotency key",
+      "downstream payment provider returned duplicate capture"
+    ],
+    "infrastructure_config": {
+      "orchestration": "kubernetes",
+      "deployment_type": "managed"
+    },
+    "software_versions": {
+      "payments-webhook": "1.8.2"
+    },
+    "root_cause": "The outbox retry worker lost idempotency keys after deployment 1.8.2, causing duplicate retries to be processed.",
+    "attempted_remediation": [
+      {
+        "action": "Retry failed webhooks immediately",
+        "outcome": "failed",
+        "notes": "Immediate replay created duplicate charges because idempotency keys were absent.",
+        "side_effects": [
+          "duplicate charges",
+          "customer trust impact"
+        ],
+        "prerequisites": [
+          "idempotency key populated for every event"
+        ]
+      },
+      {
+        "action": "Enable outbox replay with idempotency keys and rate limiting",
+        "outcome": "successful",
+        "notes": "Backfilled idempotency keys, replayed in batches with deduplication, and confirmed no duplicate captures.",
+        "side_effects": [],
+        "prerequisites": [
+          "downstream provider supports idempotency keys"
+        ]
+      }
+    ],
+    "remediation_outcome": "resolved",
+    "side_effects": [
+      "duplicate charges",
+      "customer trust impact"
+    ],
+    "verified_resolution": "Deployed 1.8.3 restoring idempotency key propagation and replayed the outbox in controlled batches.",
+    "lessons_learned": "Never bulk replay payment webhooks without idempotency keys and rate limits.",
+    "prerequisites": [
+      "downstream provider supports idempotency keys"
+    ],
+    "synthetic": true,
+    "verified": true,
+    "source": "synthetic_seed"
+  },
+  {
+    "incident_id": "syn-es-heap-001",
+    "timestamp": "2025-02-10T14:55:00Z",
+    "service": "search-api",
+    "environment": "production",
+    "error_symptoms": [
+      "Elasticsearch cluster yellow and search latency over 2s",
+      "Circuit breaker exceptions in search-api logs"
+    ],
+    "logs": [
+      "circuit_breaking_exception: [parent] Data too large",
+      "fielddata memory usage 78 percent of heap"
+    ],
+    "infrastructure_config": {
+      "deployment_type": "self-managed",
+      "storage_type": "ssd",
+      "orchestration": "kubernetes"
+    },
+    "software_versions": {
+      "elasticsearch": "8.11.1",
+      "search-api": "2.1.0"
+    },
+    "root_cause": "Unbounded fielddata loading on a text field caused heap pressure and circuit breakers.",
+    "attempted_remediation": [
+      {
+        "action": "Restart Elasticsearch data nodes",
+        "outcome": "failed",
+        "notes": "Heap pressure returned after fielddata reloaded from aggregations.",
+        "side_effects": [
+          "shard rebalancing increased search latency"
+        ],
+        "prerequisites": [
+          "shards allocate before restart"
+        ]
+      },
+      {
+        "action": "Disable fielddata and switch aggregation to keyword field",
+        "outcome": "successful",
+        "notes": "Added keyword mapping and reindexed; heap usage dropped and circuit breakers stopped.",
+        "side_effects": [],
+        "prerequisites": [
+          "reindex window scheduled"
+        ]
+      }
+    ],
+    "remediation_outcome": "resolved",
+    "side_effects": [
+      "shard rebalancing increased search latency during restart"
+    ],
+    "verified_resolution": "Reindexed with a keyword subfield and disabled fielddata; added a mapping review gate.",
+    "lessons_learned": "Restarting data nodes does not fix unbounded fielddata; fix mappings and disable fielddata.",
+    "prerequisites": [
+      "reindex window scheduled"
+    ],
+    "synthetic": true,
+    "verified": true,
+    "source": "synthetic_seed"
+  }
+]

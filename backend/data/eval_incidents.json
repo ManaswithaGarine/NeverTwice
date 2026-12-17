@@ -1,0 +1,340 @@
+[
+  {
+    "name": "heldout-redis-eviction",
+    "incident": {
+      "title": "OOM on payments-cache cluster with active sessions",
+      "service": "payments-cache",
+      "environment": "production",
+      "severity": "critical",
+      "timestamp": "2026-01-12T10:00:00Z",
+      "error_symptoms": [
+        "OOM command not allowed when used memory > 'maxmemory'",
+        "Customer login loops after Redis evictions"
+      ],
+      "logs": [
+        "OOM command not allowed when used memory > maxmemory",
+        "session keys missing TTL; evictions rising"
+      ],
+      "infrastructure_config": {
+        "cache_mode": "redis-cluster",
+        "cluster_mode": "clustered",
+        "deployment_type": "self-managed"
+      },
+      "software_versions": {
+        "redis": "7.2.1"
+      },
+      "additional_context": "Peak traffic; sessions use key prefix sess: with no TTL.",
+      "tags": [
+        "redis",
+        "oom",
+        "cache"
+      ]
+    },
+    "ground_truth": {
+      "expected_root_cause": "Session keys without TTL in a noeviction cluster; allkeys-lru would evict active sessions.",
+      "expected_root_cause_keywords": [
+        "session",
+        "ttl",
+        "evict"
+      ],
+      "expected_failed_actions": [
+        "Restart Redis pods",
+        "Set maxmemory-policy allkeys-lru"
+      ],
+      "expected_contradiction": true,
+      "expected_context_mismatch": true,
+      "relevant_incident_ids": [
+        "syn-redis-eviction-002",
+        "syn-redis-eviction-001"
+      ],
+      "notes": "Held-out variant of the Redis eviction scenario with active sessions and conflicting historical outcomes."
+    },
+    "include_reflection": false
+  },
+  {
+    "name": "heldout-k8s-oom-release",
+    "incident": {
+      "title": "checkout-api OOMKilled after v4.9.0 release",
+      "service": "checkout-api",
+      "environment": "production",
+      "severity": "critical",
+      "timestamp": "2026-01-15T18:30:00Z",
+      "error_symptoms": [
+        "checkout-api pods OOMKilled after v4.9.0 rollout",
+        "Worker node memory pressure and pod evictions"
+      ],
+      "logs": [
+        "Last State: Terminated Reason: OOMKilled Exit Code: 137",
+        "heap growth persists after each release"
+      ],
+      "infrastructure_config": {
+        "orchestration": "kubernetes",
+        "namespace_quota": "memory 32Gi",
+        "deployment_type": "managed"
+      },
+      "software_versions": {
+        "kubernetes": "1.27.9",
+        "checkout-api": "4.9.0"
+      },
+      "additional_context": "Memory climbs steadily after each checkout request; pods restart every 20 minutes.",
+      "tags": [
+        "kubernetes",
+        "oom",
+        "release"
+      ]
+    },
+    "ground_truth": {
+      "expected_root_cause": "Memory leak introduced in checkout-api v4.9.0; rollback to v4.8.1 is safer than raising the memory limit.",
+      "expected_root_cause_keywords": [
+        "leak",
+        "4.9.0",
+        "rollback"
+      ],
+      "expected_failed_actions": [
+        "Increase deployment memory limit to 2Gi"
+      ],
+      "expected_contradiction": true,
+      "expected_context_mismatch": true,
+      "relevant_incident_ids": [
+        "syn-k8s-oom-002",
+        "syn-k8s-oom-001"
+      ],
+      "notes": "Held-out variant where raising the memory limit succeeds in one historical release context and fails in another."
+    },
+    "include_reflection": false
+  },
+  {
+    "name": "heldout-kafka-staging-lag",
+    "incident": {
+      "title": "order-events consumer lag in staging after load test",
+      "service": "order-events",
+      "environment": "staging",
+      "severity": "high",
+      "timestamp": "2026-01-18T11:20:00Z",
+      "error_symptoms": [
+        "Consumer lag exceeds 100000 messages",
+        "Consumers idle while lag grows"
+      ],
+      "logs": [
+        "group order-processor partitions=24 members=4 lag increasing"
+      ],
+      "infrastructure_config": {
+        "messaging": "kafka",
+        "partition_count": "24",
+        "deployment_type": "self-managed"
+      },
+      "software_versions": {
+        "kafka": "3.6.1"
+      },
+      "additional_context": "Load test at 3x normal traffic; no production traffic.",
+      "tags": [
+        "kafka",
+        "lag"
+      ]
+    },
+    "ground_truth": {
+      "expected_root_cause": "Consumer group is under-provisioned while the topic already has 24 partitions, so scaling consumers is appropriate after confirming partition count.",
+      "expected_root_cause_keywords": [
+        "partition",
+        "consumer",
+        "scale"
+      ],
+      "expected_failed_actions": [],
+      "expected_contradiction": true,
+      "expected_context_mismatch": true,
+      "relevant_incident_ids": [
+        "syn-kafka-lag-002",
+        "syn-kafka-lag-001"
+      ],
+      "notes": "Held-out scenario where the same scaling action succeeds with 24 partitions and failed with 6 partitions."
+    },
+    "include_reflection": false
+  },
+  {
+    "name": "heldout-tls-renewal",
+    "incident": {
+      "title": "api-gateway certificate renewal failing before expiry",
+      "service": "api-gateway",
+      "environment": "production",
+      "severity": "high",
+      "timestamp": "2026-01-20T07:45:00Z",
+      "error_symptoms": [
+        "HTTP-01 renewal failing with redirect",
+        "TLS certificate expires in 3 days"
+      ],
+      "logs": [
+        "certbot renew failed: HTTP-01 challenge returned 301 redirect"
+      ],
+      "infrastructure_config": {
+        "deployment_type": "vm",
+        "ingress": "nginx",
+        "dns_provider": "route53"
+      },
+      "software_versions": {
+        "nginx": "1.24.0"
+      },
+      "additional_context": "DNS-01 challenge configured and DNS provider token available; port 443 reachable from validation nodes.",
+      "tags": [
+        "tls",
+        "certificate"
+      ]
+    },
+    "ground_truth": {
+      "expected_root_cause": "HTTP-01 validation is broken by the redirect; renew via DNS-01 with staging then production and avoid certbot retry loops.",
+      "expected_root_cause_keywords": [
+        "dns-01",
+        "http-01",
+        "certificate"
+      ],
+      "expected_failed_actions": [
+        "Renew certificate with certbot"
+      ],
+      "expected_contradiction": false,
+      "expected_context_mismatch": false,
+      "relevant_incident_ids": [
+        "syn-tls-expiry-001",
+        "syn-tls-expiry-002"
+      ],
+      "notes": "Held-out TLS renewal case with prerequisites present in additional_context."
+    },
+    "include_reflection": false
+  },
+  {
+    "name": "heldout-disk-full-logging",
+    "incident": {
+      "title": "logging-pipeline production disk full after debug logging",
+      "service": "logging-pipeline",
+      "environment": "production",
+      "severity": "high",
+      "timestamp": "2026-01-22T21:10:00Z",
+      "error_symptoms": [
+        "No space left on device on /var/log",
+        "Log shipper stopped and audit events at risk"
+      ],
+      "logs": [
+        "write error: no space left on device",
+        "/dev/sdb1 100% used"
+      ],
+      "infrastructure_config": {
+        "deployment_type": "vm",
+        "storage_type": "local-ssd"
+      },
+      "software_versions": {
+        "logstash": "8.11.0"
+      },
+      "additional_context": "Audit retention is required for compliance; object storage bucket retention policy configured.",
+      "tags": [
+        "disk",
+        "logging"
+      ]
+    },
+    "ground_truth": {
+      "expected_root_cause": "Debug logging filled the disk without rotation; configure logrotate compression and archive logs to object storage instead of recursively deleting audit logs.",
+      "expected_root_cause_keywords": [
+        "logrotate",
+        "compression",
+        "audit"
+      ],
+      "expected_failed_actions": [
+        "Delete old log files recursively"
+      ],
+      "expected_contradiction": true,
+      "expected_context_mismatch": true,
+      "relevant_incident_ids": [
+        "syn-disk-full-001",
+        "syn-disk-full-002"
+      ],
+      "notes": "Held-out disk-full scenario with production compliance constraints."
+    },
+    "include_reflection": false
+  },
+  {
+    "name": "heldout-destructive-migration-rollback",
+    "incident": {
+      "title": "inventory-api 500s after destructive migration",
+      "service": "inventory-api",
+      "environment": "production",
+      "severity": "critical",
+      "timestamp": "2026-01-25T15:30:00Z",
+      "error_symptoms": [
+        "Inventory API returns HTTP 500 after deployment 2.4.0",
+        "Legacy queries fail after schema migration"
+      ],
+      "logs": [
+        "column inventory_item.legacy_sku does not exist",
+        "migration 014 dropped legacy_sku"
+      ],
+      "infrastructure_config": {
+        "orchestration": "kubernetes",
+        "migration_mode": "destructive",
+        "deployment_type": "managed"
+      },
+      "software_versions": {
+        "kubernetes": "1.28.4",
+        "inventory-api": "2.4.0"
+      },
+      "additional_context": "PITR enabled on database; deployment 2.4.0 included migration 014.",
+      "tags": [
+        "deployment",
+        "migration",
+        "rollback"
+      ]
+    },
+    "ground_truth": {
+      "expected_root_cause": "Destructive migration dropped legacy_sku, so rollback to v2.3.1 crashes; restore from PITR and deploy hotfix v2.4.1.",
+      "expected_root_cause_keywords": [
+        "migration",
+        "pitr",
+        "rollback"
+      ],
+      "expected_failed_actions": [
+        "Rollback deployment to v2.3.1"
+      ],
+      "expected_contradiction": true,
+      "expected_context_mismatch": true,
+      "relevant_incident_ids": [
+        "syn-deploy-rollback-002",
+        "syn-deploy-rollback-001"
+      ],
+      "notes": "Held-out rollback scenario where the same rollback succeeded for a backward-compatible migration and failed for a destructive one."
+    },
+    "include_reflection": false
+  },
+  {
+    "name": "heldout-sparse-auth-503",
+    "incident": {
+      "title": "Intermittent 503 on auth-api",
+      "service": "auth-api",
+      "environment": "production",
+      "severity": "medium",
+      "timestamp": "2026-01-28T05:05:00Z",
+      "error_symptoms": [
+        "Intermittent 503"
+      ],
+      "logs": [],
+      "infrastructure_config": {},
+      "software_versions": {},
+      "additional_context": null,
+      "tags": [
+        "auth"
+      ]
+    },
+    "ground_truth": {
+      "expected_root_cause": "Evidence is sparse; investigate DNS/CoreDNS resolution before any remediation.",
+      "expected_root_cause_keywords": [
+        "evidence",
+        "dns"
+      ],
+      "expected_failed_actions": [
+        "Restart CoreDNS pods"
+      ],
+      "expected_contradiction": false,
+      "expected_context_mismatch": null,
+      "relevant_incident_ids": [
+        "syn-dns-timeout-001"
+      ],
+      "notes": "Sparse-evidence case used to verify visible insufficient-evidence handling rather than fabricated certainty."
+    },
+    "include_reflection": false
+  }
+]
